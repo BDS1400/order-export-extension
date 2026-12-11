@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Order Export</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>Order Export</h1>
+  <form id="form">
+    <label for="merchant">Merchant</label>
+    <select id="merchant"></select>
+    <div class="dates">
+      <div><label for="start">Start date</label><input type="date" id="start" required></div>
+      <div><label for="end">End date</label><input type="date" id="end" required></div>
+    </div>
+    <div class="actions">
+      <button type="submit" id="export">Export</button>
+      <button type="button" id="cancel" hidden>Cancel</button>
+    </div>
+  </form>
+  <div id="status" role="status" aria-live="polite" hidden>
+    <p id="message"></p>
+    <progress id="bar" hidden></progress>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <p class="foot">
+    Uses the session you are already signed in to. Nothing leaves your computer except requests to the merchant's own site.
+    <button type="button" id="diagnose" class="link">Save page diagnostics</button>
+  </p>
+  <script src="../core/util.js"></script>
+  <script src="../core/runner.js"></script>
+  <script src="../adapters/sams_club.js"></script>
+  <script src="../adapters/amazon.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "order-export-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension (Manifest V3) that exports your own Sam's Club and Amazon purchase history as JSON.",
+  "scripts": {
+    "test": "node --test test/unit.test.js",
+    "test:e2e": "node test/e2e.js"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}
