@@ -2,3 +2,7 @@ node_modules/
 *.zip
 .DS_Store
 test/.tmp/
+
+# Real exports and diagnostics never belong in the repository
+*-orders_*.json
+order-export-diagnostics_*.json
