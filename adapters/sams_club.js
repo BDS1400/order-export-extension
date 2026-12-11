@@ -7,8 +7,10 @@
 //   2. if the HTML carries no order data, load the page in a hidden same-origin frame and read
 //      the JSON answers the page's own scripts receive (content/hook-main.js);
 //   3. whatever the JSON does not give is filled from the rendered text ("Subtotal", "Qty 1"...).
-// Field names in the JSON are matched through alias lists because they could not be confirmed
-// against a signed-in session when this was written. See README "What still needs a first run".
+// The JSON field names (groups_2101, priceDetails.subTotal/taxTotal/grandTotal, productInfo,
+// priceInfo.linePrice, paymentMethods, storeId, type IN_STORE) are the ones the site's public
+// order-page scripts use (checked 2026-12-11). They are still matched through alias lists,
+// because no signed-in page could be read when this was written. See README "Status".
 (function (OE) {
   'use strict';
   const U = OE.util;
@@ -52,7 +54,8 @@
         add(id, {
           date: U.parseDate(U.first(o.orderDate, o.purchaseDate, o.orderPlacedDate, o.submittedDate)),
           hint: [o.type, o.fulfillmentType, o.orderType, o.channel].filter((x) => typeof x === 'string').join(' '),
-          url: group ? `${ORIGIN}/en/orders/${id}?groupId=${encodeURIComponent(group)}` : null,
+          // the site's own scripts build in-club links with ?storePurchase=true
+          url: group ? `${ORIGIN}/en/orders/${id}?groupId=${encodeURIComponent(group)}` : o.type === 'IN_STORE' ? `${ORIGIN}/en/orders/${id}?storePurchase=true` : null,
         });
       }
     }
@@ -65,6 +68,12 @@
       let card = a.parentElement;
       for (let i = 0; i < 8 && card && card.parentElement && !/\bitems?\b/i.test(card.textContent); i++) card = card.parentElement;
       add(m[1], { url: u.href, hint: card ? U.clean(card.textContent).slice(0, 300) : '' });
+      const e = byId.get(m[1]); // links the page itself shows come before links built from JSON
+      e.pageUrls = (e.pageUrls || []).concat(e.pageUrls && e.pageUrls.includes(u.href) ? [] : [u.href]);
+    }
+    for (const e of byId.values()) {
+      if (e.pageUrls) e.urls = e.pageUrls.concat(e.urls.filter((x) => !e.pageUrls.includes(x)));
+      delete e.pageUrls;
     }
     for (const e of byId.values()) if (!e.urls.length) e.urls.push(`${ORIGIN}/en/orders/${e.order_id}`);
     return [...byId.values()];

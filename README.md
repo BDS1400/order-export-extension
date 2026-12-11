@@ -14,7 +14,7 @@ loads) has **not** been done on the live sites. What is confirmed and what is no
 
 | | Confirmed | Not yet confirmed |
 |---|---|---|
-| Sam's Club | The site runs on Walmart's Next.js platform (public pages checked 2026-12-11), so order pages carry JSON. The page layout in your two screenshots. | The exact JSON field names on the signed-in order pages, and whether that JSON is embedded in the HTML or fetched after load. In-club and Scan & Go receipt layout. |
+| Sam's Club | The site runs on Walmart's Next.js platform, and its public order-page scripts use the JSON field names this adapter reads (`groups_2101`, `priceDetails.subTotal` / `taxTotal` / `grandTotal`, `productInfo`, `priceInfo.linePrice`, `paymentMethods`, `storeId`, type `IN_STORE`; checked 2026-12-11). The page layout in your two screenshots. | Whether that JSON is embedded in the HTML or fetched after load (both are handled). The Scan & Go marker in the JSON. Anything only a signed-in page shows. |
 | Amazon | Nothing against the live site. | The current markup of the order list, order details, Your Transactions and invoice pages, including for a Business account. |
 
 So the first real run is the test. If a run stops with "could not read" or the file has many
@@ -196,6 +196,7 @@ request other than a page's own images goes to another host.
   paging from today back to it.
 - Sam's Club: an order that ships in several groups is one order; the other groups' pages are
   read only when the items found do not add up to the subtotal.
+- Sam's Club has a "Charge history" view per order (the site's scripts call it `getOrderLedger`) that lists each card transaction with its date. The extension does not read it yet, which is why Sam's Club `charges[].date` is `null`. It is the first thing to add once a real run shows how the page loads it.
 - Amazon: with more than one charge on an order, `charges[].items` is left empty rather than
   guessed. Orders hidden in "Archived orders" are not exported.
 - Amazon `placed_by` is filled only if the order page prints a "Placed by" or "Ordered by"
