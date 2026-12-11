@@ -26,24 +26,49 @@
 
   // ---------- order list ----------
 
+  // An order on the list is recognised by its own link (…orderID=<id>) or by an order card
+  // that prints the id. A bare id-shaped number elsewhere on the page is NOT an order: the
+  // first real run (2026-12-11) picked one up from a credit-card advertisement.
   function parseList(doc, baseUrl) {
     const countEl = doc.querySelector('.num-orders');
     const cm = (countEl ? countEl.textContent : doc.body.textContent).match(/(\d[\d,]*)\s+orders?\b/i);
     const count = cm ? Number(cm[1].replace(/,/g, '')) : null;
-    const entries = [];
-    const seen = new Set();
+    const byId = new Map();
+    const add = (id, date, url) => {
+      const e = byId.get(id) || { order_id: id, date: null, url: null };
+      e.date = e.date || date;
+      if (url && (!e.url || /order-details|order-summary/.test(url))) e.url = e.url && /order-details|order-summary/.test(e.url) ? e.url : url;
+      byId.set(id, e);
+    };
+    const LINKS = 'a[href*="orderID="], a[href*="orderId="]';
+    const idsIn = (el) => {
+      const ids = new Set(el.textContent.match(ID_RE_G) || []);
+      for (const l of el.querySelectorAll(LINKS)) for (const id of l.getAttribute('href').match(ID_RE_G) || []) ids.add(id);
+      return ids;
+    };
+    for (const a of doc.querySelectorAll(LINKS)) {
+      const href = a.getAttribute('href');
+      const m = href.match(new RegExp(`order[Ii][Dd]=(${ID_SRC})`));
+      if (!m) continue;
+      // the order's row: the largest block around the link that mentions no other order
+      let card = a.parentElement;
+      while (card && card.parentElement && card.parentElement !== doc.body) {
+        const ids = idsIn(card.parentElement);
+        ids.delete(m[1]);
+        if (ids.size) break;
+        card = card.parentElement;
+      }
+      const d = card ? card.textContent.match(FULL_DATE) : null;
+      add(m[1], d ? U.parseDate(d[0]) : null, /order-details|order-summary/.test(href) ? U.absUrl(href, baseUrl) : null);
+    }
     for (const card of doc.querySelectorAll('.order-card, .js-order-card, .order')) {
-      const text = card.textContent;
-      const m = text.match(ID_RE);
-      if (!m || seen.has(m[0])) continue;
-      seen.add(m[0]);
-      const d = text.match(FULL_DATE);
-      const a = [...card.querySelectorAll('a[href]')].find((x) => /order-details|order-summary/.test(x.getAttribute('href')));
-      entries.push({ order_id: m[0], date: d ? U.parseDate(d[0]) : null, url: a ? U.absUrl(a.getAttribute('href'), baseUrl) : detailUrl(m[0]) });
+      const ids = idsIn(card);
+      if (ids.size !== 1) continue;
+      const d = card.textContent.match(FULL_DATE);
+      add([...ids][0], d ? U.parseDate(d[0]) : null, null);
     }
-    if (!entries.length) {
-      for (const id of new Set(doc.body.textContent.match(ID_RE_G) || [])) entries.push({ order_id: id, date: null, url: detailUrl(id) });
-    }
+    const entries = [...byId.values()];
+    for (const e of entries) e.url = e.url || detailUrl(e.order_id);
     return { count, entries };
   }
 
@@ -229,6 +254,7 @@
   async function run(s, { start, end }) {
     const entries = new Map();
     const site = [];
+    let listMode = 'fetch';
     for (let year = Number(end.slice(0, 4)); year >= Number(start.slice(0, 4)); year--) {
       let count = null;
       let listed = 0;
@@ -236,9 +262,25 @@
       // "N orders" figure Amazon prints for that year.
       for (let index = 0, page = 1; page <= 300; index += 10, page++) {
         s.progress(`Reading ${year} order list, page ${page}…`);
-        const r = await s.fetchDoc(listUrl(year, index));
-        const p = parseList(r.doc, r.url);
+        const url = listUrl(year, index);
+        let p = null;
+        if (listMode === 'fetch') {
+          const r = await s.fetchDoc(url);
+          p = parseList(r.doc, r.url);
+          // The HTML names a count but shows no orders: the rows are filled in by the page's
+          // own scripts. Read the list in a hidden frame instead, from here on.
+          if (!p.entries.length && (p.count === null || p.count > listed)) listMode = 'render';
+        }
+        if (listMode === 'render') {
+          p = (await s.renderPage(url, (doc, _captured, ms) => {
+            const q = parseList(doc, url);
+            return q.entries.length || ms > 12000 ? q : null;
+          })) || { count: null, entries: [] };
+        }
         if (count === null) count = p.count;
+        if (page === 1 && !p.entries.length && (count === null || count > 0)) {
+          throw new OE.ExportError('parse', `The Amazon order list for ${year} could not be read${count ? ` (the page says ${count} orders, none were recognised)` : ''}. Open Your Orders, click "Save page diagnostics" in the popup, and send the file so the adapter can be adjusted.`);
+        }
         const fresh = p.entries.filter((e) => !entries.has(e.order_id));
         if (!fresh.length) break;
         for (const e of fresh) entries.set(e.order_id, e);
@@ -307,7 +349,7 @@
 
     return {
       orders,
-      method: 'html (order list, order details, Your Transactions, invoice)',
+      method: `html (order list${listMode === 'render' ? ' read in a hidden frame' : ''}, order details, Your Transactions, invoice)`,
       counts: {
         // counted from the order list before any order page is read; rows with no date on the list cannot be counted
         listed_in_range: undated ? null : listedInRange,

@@ -7,9 +7,8 @@ fees, card charges, refunds, a link back to the order, and item image links.
 
 ## Status: read this first
 
-**Sam's Club has had one real run (owner, 2026-12-11). It completed and wrote a file, but the
-file is not yet reliable.** Amazon has not been run against the live site at all. Everything
-else is tested only against stand-in copies of the two sites (`test/fixtures/site.js`).
+**Each merchant has had one real run (owner, 2026-12-11) and neither file is reliable yet.**
+Everything else is tested only against stand-in copies of the two sites (`test/fixtures/site.js`).
 
 Sam's Club, from that real run:
 
@@ -25,8 +24,13 @@ The public order-page scripts (checked 2026-12-11) confirmed the field names `gr
 `priceDetails.subTotal` / `taxTotal` / `grandTotal`, `productInfo`, `priceInfo.linePrice`,
 `paymentMethods`, `storeId` and type `IN_STORE`.
 
-Amazon: nothing is confirmed against the live site. The markup of the order list, order
-details, Your Transactions and invoice pages, including for a Business account, is unverified.
+Amazon has had one real run (owner, 2026-12-11, a Business account) and it failed: the order
+list page gave its "N orders" count but none of the order rows were recognised, and the one
+order exported was an id from an advertisement. After that run the adapter was changed to
+recognise an order only by its own link or card, to read the list in a hidden frame when the
+HTML holds no rows, and to stop with an error instead of writing a file when the list cannot
+be read. None of that has been confirmed on the live site yet. The order details, Your
+Transactions and invoice pages are still unverified.
 
 The three open Sam's Club problems need the page structure to fix. Use **Save page
 diagnostics** (below) on the Purchase history page and on one order of each failing kind.

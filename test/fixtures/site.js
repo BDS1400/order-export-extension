@@ -85,7 +85,7 @@ const amzCard = (id, date, total, digital) => `
     <div><span>Order placed</span><span>${date}</span></div><div><span>Total</span><span>$${total}</span></div>
     <div class="yohtmlc-order-id"><span>Order #</span><span dir="ltr">${id}</span></div>
     <a href="${digital ? `/gp/digital/your-account/order-summary.html?orderID=${id}` : `/gp/your-account/order-details?orderID=${id}`}">View order details</a></div></div>`;
-const amzList = `<div id="a-page"><span class="num-orders">3 orders</span> placed in 2026
+const amzList = `<div id="a-page"><div class="ad"><a href="/dp/B0ADADADAD">Invented Store Card</a> Application 142-0000000-0000000</div><span class="num-orders">3 orders</span> placed in 2026
   ${amzCard('112-7430816-8265831', 'December 8, 2026', '49.41')}${amzCard('D01-1234567-1234567', 'November 20, 2026', '5.38', true)}${amzCard('113-1111111-2222222', 'November 5, 2026', '64.50')}</div>`;
 
 const amzItem = (asin, title, unit, qty) => `

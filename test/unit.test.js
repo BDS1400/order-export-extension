@@ -168,3 +168,13 @@ test("Sam's Club page JSON: tip, Scan & Go, store card, item prices after a disc
   assert.equal(o.charges[0].card_type, "Sam's Club Credit");
   assert.deepEqual(OE.checks.checkOrder(o), []); // items 40 = subtotal 50 - discounts 10; 50 + 2 + 3 - 10 = 45
 });
+
+test('Amazon list: an id-shaped number in an advertisement is not an order; an unreadable list stops the run', async () => {
+  const A = OE.adapters.amazon._test;
+  const ad = parseHtml('<body><div id="a-page"><span class="num-orders">116 orders</span><div>Application 142-0000000-0000000</div></div></body>');
+  assert.deepEqual(A.parseList(ad, 'https://www.amazon.com/your-orders/orders'), { count: 116, entries: [] });
+  const linkOnly = parseHtml('<body><ul><li><span>Order placed</span> <span>March 3, 2026</span> <a href="/your-orders/order-details?orderID=111-0000001-0000001&ref=x">Details</a><a href="/gp/css/summary/print.html?orderID=111-0000001-0000001">Invoice</a></li><li><span>March 9, 2026</span><a href="/gp/your-account/order-details?orderID=111-0000002-0000002">Details</a></li></ul></body>');
+  assert.deepEqual(A.parseList(linkOnly, 'https://www.amazon.com/your-orders/orders').entries, [
+    { order_id: '111-0000001-0000001', date: '2026-03-03', url: 'https://www.amazon.com/your-orders/order-details?orderID=111-0000001-0000001&ref=x' },
+    { order_id: '111-0000002-0000002', date: '2026-03-09', url: 'https://www.amazon.com/gp/your-account/order-details?orderID=111-0000002-0000002' }]);
+});
