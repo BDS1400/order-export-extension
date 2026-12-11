@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B6FA8"/>
+      <stop offset="1" stop-color="#0C3F66"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <!-- receipt with a torn lower edge -->
+  <path d="M36 22 h56 a6 6 0 0 1 6 6 v78 l-9.7 -8 l-9.7 8 l-9.6 -8 l-9.7 8 l-9.7 -8 l-9.6 8 v-78 a6 6 0 0 1 6 -6 z" fill="#FFFFFF"/>
+  <!-- two lines of print -->
+  <rect class="detail" x="44" y="34" width="40" height="6" rx="3" fill="#B9CFDF"/>
+  <rect class="detail" x="44" y="46" width="26" height="6" rx="3" fill="#B9CFDF"/>
+  <!-- export arrow -->
+  <path d="M64 58 v22 M51 70 l13 13 l13 -13" fill="none" stroke="#12924A" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
