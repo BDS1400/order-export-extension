@@ -16,6 +16,7 @@
   const U = OE.util;
   const ORIGIN = 'https://www.samsclub.com';
   const MAX_PAGES = 80;
+  const NEXT_BUTTON = '[data-automation-id="next-pages-button"]';
   const listUrl = (page) => `${ORIGIN}/en/orders?page=${page}`;
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null);
 
@@ -357,13 +358,86 @@
       if (entries.length || page > 1) { if (entries.length) st.methods.add('html+embedded_json'); return entries; }
       st.listMode = 'render';
     }
-    const res = await s.renderPage(url, (doc, captured, ms) => {
-      const entries = extractListEntries([nextData(doc), ...captured.map((c) => c.json)], doc, url);
-      if (entries.length && ms > 1500) return { entries };
-      return ms > 10000 ? { entries: [] } : null;
-    });
-    if (res && res.entries.length) st.methods.add('rendered_page+page_json');
-    return res ? res.entries : [];
+    return null; // the caller reads the rendered page with renderedHistory()
+  }
+
+  function mergeEntries(found, entries) {
+    let added = 0;
+    for (const e of entries) {
+      const have = found.get(e.order_id);
+      if (!have) { found.set(e.order_id, e); added++; continue; }
+      for (const u of e.urls) if (!have.urls.includes(u)) have.urls.push(u);
+      have.date = have.date || e.date;
+      if (!have.label) have.label = e.label;
+      for (const t of e.types) if (!have.types.includes(t)) have.types.push(t);
+    }
+    return added;
+  }
+
+  // The purchase-history answers among what the page received: those that carry a cursor field.
+  const cursorInfo = (json) => U.deepFind(json, (o) => 'nextPageCursor' in o)[0] || null;
+  const historyAnswers = (captured) => captured.filter((c) => cursorInfo(c.json));
+
+  // The purchase history is one address; the following pages come from a cursor the page
+  // sends when its own next button is pressed. So: load the page once in the hidden frame and
+  // press that button, one paced press at a time, reading each answer the page receives.
+  async function renderedHistory(s, st, found, stopBefore) {
+    const url = listUrl(1);
+    const usableButton = (doc) => {
+      const b = doc.querySelector(NEXT_BUTTON);
+      return b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' ? b : null;
+    };
+    let pages = 0;
+    let stop = null;
+    let lastChange = Date.now();
+    let seen = -1;
+    let clicked = null; // { at, captured, answers, size }
+    await s.renderPage(url, async (doc, captured, ms, ctx) => {
+      const added = mergeEntries(found, extractListEntries([nextData(doc), ...captured.map((c) => c.json)], doc, url));
+      if (added || captured.length !== seen) { lastChange = Date.now(); seen = captured.length; }
+      const settled = Date.now() - lastChange > 1000;
+      const answers = historyAnswers(captured);
+      if (!clicked) {
+        if (!found.size) { if (ms > 10000) { stop = 'empty'; return true; } return null; }
+        if (!settled) return null;
+      } else {
+        // A purchase-history answer without the list in it is an error answer: stop, write no file.
+        const bad = captured.slice(clicked.captured).find((c) => /purchasehistory/i.test(c.url || '') && !cursorInfo(c.json));
+        if (bad) throw new OE.ExportError('http', `Sam's Club answered the request for purchase history page ${pages + 1} without a list of purchases (an error or a robot check). Nothing was saved. Open Purchase history in the tab, check it loads, then run the export again.`);
+        const arrived = answers.length > clicked.answers || found.size > clicked.size;
+        if (!arrived) { if (Date.now() - clicked.at > 15000) { stop = 'stalled'; return true; } return null; }
+        if (!settled) return null;
+      }
+      pages++;
+      const latest = answers[answers.length - 1];
+      if (latest) {
+        // Newest first: stop only when every purchase on the latest page is older than the range.
+        const dates = U.deepFind(latest.json, (o) => o.orderDate !== undefined).map((o) => U.parseDate(o.orderDate));
+        if (dates.length && dates.every((d) => d && d < stopBefore)) { stop = 'older'; return true; }
+      }
+      const more = latest ? !!cursorInfo(latest.json).nextPageCursor : null;
+      if (more === false) { stop = 'end'; return true; }
+      if (!usableButton(doc)) {
+        stop = more ? 'no_button' : doc.querySelector(NEXT_BUTTON) ? 'end' : 'unknown';
+        return true;
+      }
+      if (pages >= MAX_PAGES) { stop = 'cap'; return true; }
+      s.progress(`Reading purchase history, page ${pages + 1}…`);
+      await ctx.pause();
+      const btn = usableButton(doc); // the page may have redrawn during the pause
+      if (!btn) { stop = 'no_button'; return true; }
+      clicked = { at: Date.now(), captured: captured.length, answers: answers.length, size: found.size };
+      btn.click();
+      return null;
+    }, { timeoutMs: MAX_PAGES * 30000 });
+    if (found.size) st.methods.add('rendered_page+page_json');
+    const tail = 'Older orders in the range may be missing.';
+    if (stop === 'stalled') s.warn(`Purchase history: the next-page button was pressed after page ${pages} but no further orders arrived, so reading stopped there. ${tail}`);
+    else if (stop === 'no_button') s.warn(`Purchase history: the site says there are more orders after page ${pages}, but its next-page button could not be used. ${tail}`);
+    else if (stop === 'unknown') s.warn(`Purchase history: after page ${pages} the page showed neither a next-page button nor a statement that the list had ended, so it is not known whether older orders exist. ${tail}`);
+    else if (stop === 'cap') s.warn(`Stopped after ${MAX_PAGES} purchase history pages. ${tail}`);
+    else if (stop === null && found.size) s.warn(`Purchase history: reading ran out of time after page ${pages}. ${tail}`);
+    return pages;
   }
 
   async function getOrderData(s, st, id, url) {
@@ -427,9 +501,11 @@
     const stopBefore = U.addDays(start, -45);
     let prevSig = '';
     let page = 1;
+    let renderedPages = null;
     for (; page <= MAX_PAGES; page++) {
       s.progress(`Reading purchase history, page ${page}…`);
       const entries = await getList(s, st, page);
+      if (entries === null) { renderedPages = await renderedHistory(s, st, found, stopBefore); break; }
       const sig = entries.map((e) => e.order_id).join(',');
       if (!entries.length) break;
       if (sig === prevSig) {
@@ -437,11 +513,7 @@
         break;
       }
       prevSig = sig;
-      for (const e of entries) {
-        const have = found.get(e.order_id);
-        if (!have) found.set(e.order_id, e);
-        else { for (const u of e.urls) if (!have.urls.includes(u)) have.urls.push(u); have.date = have.date || e.date; }
-      }
+      mergeEntries(found, entries);
       let oldest;
       if (entries.every((e) => e.date)) oldest = entries.map((e) => e.date).sort()[0];
       else oldest = (await getOrder(s, st, found.get(entries[entries.length - 1].order_id))).order_date;
@@ -469,9 +541,9 @@
       counts: {
         listed_in_range: null,
         site_reported: [],
-        pages_read: Math.min(page, MAX_PAGES),
+        pages_read: renderedPages !== null ? renderedPages : Math.min(page, MAX_PAGES),
         orders_listed: found.size,
-        basis: 'Sam\'s Club prints no order count, so there is no site figure to compare with. Paging ran until a page was empty or clearly older than the range; a warning says so if it stopped for any other reason.',
+        basis: 'Sam\'s Club prints no order count, so there is no site figure to compare with. Paging ran until the site said there were no more pages, a page was empty, or the orders were clearly older than the range; a warning says so if it stopped for any other reason.',
       },
     };
   }

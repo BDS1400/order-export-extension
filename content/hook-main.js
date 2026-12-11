@@ -16,7 +16,7 @@
     p.then((res) => {
       try {
         const url = new URL(res.url, location.href);
-        if (url.origin !== location.origin || sent >= 60) return;
+        if (url.origin !== location.origin || sent >= 400) return;
         if (!/json/i.test(res.headers.get('content-type') || '')) return;
         res.clone().text().then((body) => {
           if (body.length > 4000000) return;

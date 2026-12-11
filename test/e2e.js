@@ -78,6 +78,10 @@ const EXT = path.resolve(__dirname, '..');
     assert.equal(s.file, 'sams-club-orders_2026-07-01_2026-07-31.json');
     assert.deepEqual(s.doc.orders.map((o) => [o.order_id, o.total, o.items.length, o.data_source]), [['7000123456789', 62.36, 2, 'json'], ['10441561094', 198.88, 3, 'page_text']]);
     assert.match(s.doc.method, /rendered_page\+page_json/);
+    // three cursor pages behind the page's own next button; the third is older than the range
+    assert.equal(s.doc.counts.pages_read, 3);
+    assert.equal(s.doc.counts.orders_listed, 3);
+    assert.ok(!s.doc.warnings.some((w) => /purchase history/i.test(w)), 'no paging warning');
 
     const other = hits.filter((h) => h.startsWith('OTHER'));
     assert.deepEqual(other, [], 'the extension must not contact any other host');

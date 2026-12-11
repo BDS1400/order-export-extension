@@ -14,7 +14,7 @@ Sam's Club, from that real run:
 
 | Confirmed | Still wrong or unknown |
 |---|---|
-| The order data is page JSON fetched after load, so pages are read through the hidden frame (`method: rendered_page+page_json`); every order came from JSON. | **Paging.** `?page=2` returned page 1 again, so only the newest page of purchases was read. Older orders are missing; the file says so in `warnings`. |
+| The order data is page JSON fetched after load, so pages are read through the hidden frame (`method: rendered_page+page_json`); every order came from JSON. | **Paging: fixed in code, not yet run on the live site.** Two real runs read only the newest 10 purchases, because `?page=2` returns page 1 again. A diagnostics file showed why: the list is one address, the page fetches `PurchaseHistoryV3` and gets a `pageInfo.nextPageCursor`, and its own next button (`data-automation-id="next-pages-button"`) fetches the following page. The adapter now presses that button in the hidden frame, one paced press at a time (`adapters/sams_club.js` -> `renderedHistory()`). Passes against the stand-in site only. |
 | Order date, subtotal, tax, total, card brand, last four and charge amount were read on every order. | **Some club receipts list every item twice** (once by product name, once by receipt code), which doubles the item sum. |
 | A Scan & Go receipt has type `IN_STORE` and its item group is labelled "Scan & Go". Fixed after the run. | **Savings.** Item prices are after savings, but on some orders the savings amount is in a field the adapter does not read, so the totals check fails. |
 | `grandTotal` leaves out the driver tip while the card is charged for it. Fixed after the run: `total` now includes the tip. | Item numbers are missing on club receipts. Category and taxable were not found on any item. |
@@ -82,6 +82,10 @@ order:
    a hidden same-site frame and copy the JSON answers the page's own requests receive. This is
    why the manifest has a small script that runs in the page's world (`content/hook-main.js`);
    it is inert except inside that frame and during diagnostics.
+   The purchase history is one address with ten purchases per page; the following pages are
+   reached by pressing the page's own next button in that frame, with the usual pause before
+   each press, until the site says there is no further page or the purchases are clearly
+   older than the range.
 3. Whatever the JSON does not give is read from the rendered text (the "Subtotal", "Sales
    tax", "Qty 1", "*9479" you see on screen).
 
@@ -174,7 +178,9 @@ order), click it, and the page reloads once and a file
 `order-export-diagnostics_<site>_<time>.json` is saved. It holds structure only: the keys and
 types of the page's JSON, element markers, order-link shapes, and the page text with letters
 turned into `x` and digits into `9` (label words such as "Subtotal" are kept). No names,
-amounts, order numbers or card digits. That file is enough to correct an adapter.
+amounts, order numbers or card digits. (Diagnostics files saved before the
+2026-12-11 fix could carry order numbers inside element markers; runs of four or more digits
+in markers are now turned into `9` as well.) That file is enough to correct an adapter.
 
 ## Adding a third merchant
 

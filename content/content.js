@@ -65,7 +65,7 @@
     const nd = document.querySelector('script#__NEXT_DATA__');
     let next = null;
     try { next = nd ? JSON.parse(nd.textContent) : null; } catch (_) { /* ignore */ }
-    const attrs = (name) => [...new Set([...document.querySelectorAll(`[${name}]`)].map((e) => e.getAttribute(name)))].slice(0, 200);
+    const attrs = (name) => [...new Set([...document.querySelectorAll(`[${name}]`)].map((e) => (e.getAttribute(name) || '').replace(/\d{4,}/g, (d) => '9'.repeat(d.length))))].slice(0, 200);
     const report = {
       what: 'Order Export page diagnostics. Structure only: JSON keys and types, element markers, and masked text (letters -> x, digits -> 9).',
       generated_at: new Date().toISOString(),

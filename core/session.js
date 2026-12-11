@@ -77,8 +77,10 @@
     }
 
     // Load a page in a hidden same-origin frame, let the site's own scripts run, and call
-    // probe(doc, capturedJson, elapsedMs) until it returns something. Used only when the
-    // HTML answer alone does not carry the data (client-rendered pages).
+    // probe(doc, capturedJson, elapsedMs, ctx) until it returns something. Used only when the
+    // HTML answer alone does not carry the data (client-rendered pages). The probe may be async.
+    // Before it makes the page send another request (pressing the page's own next button),
+    // it must await ctx.pause(): that is the same pause every other request gets.
     async function renderPage(url, probe, { timeoutMs = 25000 } = {}) {
       assertAllowed(url);
       await pace();
@@ -91,12 +93,13 @@
       const captured = [];
       const onMsg = (e) => {
         if (e.source !== f.contentWindow || e.origin !== location.origin || !e.data || e.data.__oe !== 'capture') return;
-        try { captured.push({ url: e.data.url, json: JSON.parse(e.data.body) }); } catch (_) { /* not JSON */ }
+        try { captured.push({ url: e.data.url, json: JSON.parse(e.data.body) }); last = Date.now(); } catch (_) { /* not JSON */ }
       };
       window.addEventListener('message', onMsg);
       document.documentElement.appendChild(f);
       const t0 = Date.now();
       let result = null;
+      const ctx = { pause: async () => { await pace(); last = Date.now(); requests++; } };
       try {
         while (Date.now() - t0 < timeoutMs) {
           await sleep(400);
@@ -111,7 +114,7 @@
           }
           if (!doc || !doc.body || doc.readyState === 'loading' || href === 'about:blank') continue;
           guard(doc, href);
-          result = probe(doc, captured, Date.now() - t0);
+          result = await probe(doc, captured, Date.now() - t0, ctx);
           if (result) break;
         }
       } finally {

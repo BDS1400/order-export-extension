@@ -54,6 +54,26 @@ const SAMS_LIST_1 = `
   <div class="card"><div>In club purchase</div><h3>Purchased on Wed, Jul 15</h3><div>2 items</div><a href="/en/orders/7000123456789">View details</a></div>`;
 const SAMS_LIST_2 = `<div class="card"><div>Shipping</div><h3>Delivered on Sat, Apr 4</h3><div>1 item</div><a href="/en/orders/10330000001">View details</a></div>`;
 
+// Client-rendered purchase history: one address, cursor paging behind the page's own button.
+// Shape and the button marker follow the structure a diagnostics file showed; data is invented.
+const histOrder = (id, date, type, groups) => ({ id, displayId: id, type, isInStore: type === 'IN_STORE', orderDate: date, itemCount: 1, priceDetails: { orderTotal: { value: 1, displayValue: '$1.00' } },
+  groups: groups.map((g) => ({ orderId: id, groupId: g, fulfillmentType: type === 'IN_STORE' ? 'IN_STORE' : 'SHIPPING', items: [{ id: '1', name: 'x', quantity: 1 }] })) });
+const histPage = (next, orders) => ({ data: { purchaseHistory: { activeGroupsCount: 0, pageInfo: { nextPageCursor: next, prevPageCursor: null }, orders } } });
+const SAMS_HISTORY = {
+  '': histPage('c2', [histOrder('10441561094', '2026-07-20T10:00:00.000-0400', 'GLASS', ['g1', 'g2'])]),
+  c2: histPage('c3', [{ id: '7000123456789', displayId: '7000123456789', type: 'IN_STORE', isInStore: true, orderDate: '2026-07-15T14:03:00.000-0400', groups: [] }]),
+  c3: histPage(null, [histOrder('10330000001', '2026-04-02T09:00:00.000-0400', 'GLASS', [])]),
+};
+const SAMS_HISTORY_SCRIPT = `
+  let cursor = '';
+  const load = () => fetch('/orchestra/cph/graphql/PurchaseHistoryV3/testhash?cursor=' + cursor).then((r) => r.json()).then((d) => {
+    const h = d.data.purchaseHistory; cursor = h.pageInfo.nextPageCursor;
+    document.getElementById('app').innerHTML = h.orders.map((o, i) => '<div data-testid="order-' + i + '">' + o.itemCount + ' items</div>').join('')
+      + '<button data-automation-id="next-pages-button"' + (cursor ? '' : ' disabled') + '>Next</button>';
+    document.querySelector('[data-automation-id="next-pages-button"]').addEventListener('click', load);
+  });
+  load();`;
+
 // csr=true: pages are empty shells whose own script fetches JSON and then renders,
 // which is the case the hidden-frame path exists for.
 function samsRoutes(csr) {
@@ -63,10 +83,10 @@ function samsRoutes(csr) {
     const p = u.pathname;
     const pg = u.searchParams.get('page') || '1';
     const group = u.searchParams.get('groupId');
-    if (p === '/orchestra/list') return json({ html: pg === '1' ? SAMS_LIST_1 : pg === '2' ? SAMS_LIST_2 : '' });
+    if (p.startsWith('/orchestra/cph/graphql/PurchaseHistoryV3/')) return json(SAMS_HISTORY[u.searchParams.get('cursor') || ''] || { data: { purchaseHistory: { pageInfo: { nextPageCursor: null }, orders: [] } } });
     if (p === '/orchestra/order/7000123456789') return json({ data: { order: SAMS_CLUB_ORDER } });
     if (p === '/en/orders') {
-      if (csr) return html(shell(`/orchestra/list?page=${pg}`, 'document.getElementById("app").innerHTML=d.html||"<p>No more purchases</p>"'));
+      if (csr) return html(page('Sams', '<div id="app"></div>', `<script>${SAMS_HISTORY_SCRIPT}</script>`)); // ?page=N is ignored, as on the real site
       return html(page('Purchase history', pg === '1' ? SAMS_LIST_1 : pg === '2' ? SAMS_LIST_2 : '<p>No more purchases</p>'));
     }
     if (p === '/en/orders/10441561094') return html(group === 'g2' ? SAMS_A2 : SAMS_A1);
