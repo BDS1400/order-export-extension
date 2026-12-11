@@ -27,8 +27,11 @@
 
   // Channel comes from the order's type code in the page JSON, or from the fulfilment label
   // that opens the order card ("Shipping", "In club purchase"). Item names are never consulted.
-  function channelFrom(types, label) {
+  function channelFrom(types, label, groupLabels) {
     const t = (types || []).filter((x) => typeof x === 'string');
+    // A Scan & Go receipt has type IN_STORE like any club purchase; its item group is what
+    // carries the words "Scan & Go" (seen on a real export, 2026-12-11).
+    if ((groupLabels || []).some((g) => /^scan\s*(&|and|n)\s*go/i.test(String(g).trim()))) return 'scan_and_go';
     if (t.some((x) => /SCAN_?(AND|N)_?GO|^SNG$/.test(x))) return 'scan_and_go';
     if (t.some((x) => /^IN_?(STORE|CLUB)$/.test(x))) return 'club';
     const l = String(label || '').trim();
@@ -126,6 +129,10 @@
     addFee('Shipping', U.first(pd.shippingTotal, pd.shipping, pd.shippingPrice, pd.shippingFee, pd.deliveryFee));
     if (Array.isArray(pd.fees)) { if (fees === null) fees = 0; for (const f of pd.fees) addFee(str(f && f.label) || 'Fee', f); }
     for (const k of ['driverTip', 'minimumOrderFee', 'belowMinimumFee', 'bagFee', 'depositFee']) if (pd[k] !== undefined && pd[k] !== null) addFee(k, pd[k]);
+    // grandTotal leaves the driver tip out, but the card is charged for it (seen on a real
+    // export, 2026-12-11). "total" here is what the order cost, so the tip is added back.
+    const tip = U.parseMoney(pd.driverTip) || 0;
+    const grand = U.firstMoney(pd.grandTotal, pd.orderTotal, pd.total, pd.totalAmount);
 
     let discounts = null;
     for (const k of ['discounts', 'promotions']) {
@@ -137,8 +144,10 @@
     for (const k of Object.keys(o)) if (/^groups/i.test(k) && Array.isArray(o[k])) groups.push(...o[k]);
     if (!groups.length && Array.isArray(o.items)) groups.push({ items: o.items });
     const items = [];
+    const groupLabels = [];
     for (const g of groups) {
       const gStatus = str(g.status && (g.status.message && g.status.message.parts ? g.status.message.parts.map((p) => p.text).join('') : g.status.statusType)) || str(g.deliveryMessage) || str(g.title) || (typeof g.status === 'string' ? g.status : null);
+      if (gStatus) groupLabels.push(gStatus);
       for (const it of g.items || []) {
         const p = it.productInfo || it.product || {};
         const pi = it.priceInfo || it.price || {};
@@ -189,11 +198,12 @@
       club_number: str(U.first(o.clubNumber, o.clubId, o.storeId, club.clubNumber, club.id, club.number)),
       subtotal: U.firstMoney(pd.subTotal, pd.subtotal, pd.itemSubTotal, pd.itemsSubtotal),
       tax: U.firstMoney(pd.taxTotal, pd.tax, pd.salesTax, pd.totalTax),
-      total: U.firstMoney(pd.grandTotal, pd.orderTotal, pd.total, pd.totalAmount),
+      total: grand === null ? null : U.round2(grand + tip),
       shipping_and_fees: fees,
       discounts,
       gift,
       fee_lines: feeLines,
+      groupLabels,
       items,
       payments,
     };
@@ -314,7 +324,7 @@
     const o = {
       order_id: orderId,
       order_date: pick('order_date'),
-      channel: channelFrom(j ? j.types : [], d.label),
+      channel: channelFrom(j ? j.types : [], d.label, j ? j.groupLabels : []),
       placed_by: j ? j.placed_by : null,
       club_number: pick('club_number'),
       subtotal: pick('subtotal'),

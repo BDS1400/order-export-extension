@@ -88,6 +88,7 @@
   const CARD_BRANDS = [
     [/american express|amex/i, 'American Express'],
     [/master\s*card/i, 'Mastercard'],
+    [/SAMS_CONSUMER_CREDIT|sam'?s club (consumer )?credit/i, "Sam's Club Credit"],
     [/visa/i, 'Visa'],
     [/discover/i, 'Discover'],
     [/diners/i, 'Diners Club'],

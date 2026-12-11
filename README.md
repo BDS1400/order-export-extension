@@ -7,18 +7,29 @@ fees, card charges, refunds, a link back to the order, and item image links.
 
 ## Status: read this first
 
-The extension is built and tested against **stand-in copies** of the two sites
-(`test/fixtures/site.js`), not against a real signed-in account. It could not be pointed at
-your account from where it was written, so the DevTools step (watching what each order page
-loads) has **not** been done on the live sites. What is confirmed and what is not:
+**Sam's Club has had one real run (owner, 2026-12-11). It completed and wrote a file, but the
+file is not yet reliable.** Amazon has not been run against the live site at all. Everything
+else is tested only against stand-in copies of the two sites (`test/fixtures/site.js`).
 
-| | Confirmed | Not yet confirmed |
-|---|---|---|
-| Sam's Club | The site runs on Walmart's Next.js platform, and its public order-page scripts use the JSON field names this adapter reads (`groups_2101`, `priceDetails.subTotal` / `taxTotal` / `grandTotal`, `productInfo`, `priceInfo.linePrice`, `paymentMethods`, `storeId`, type `IN_STORE`; checked 2026-12-11). The page layout in your two screenshots. | Whether that JSON is embedded in the HTML or fetched after load (both are handled). The Scan & Go marker in the JSON. Anything only a signed-in page shows. |
-| Amazon | Nothing against the live site. | The current markup of the order list, order details, Your Transactions and invoice pages, including for a Business account. |
+Sam's Club, from that real run:
 
-So the first real run is the test. If a run stops with "could not read" or the file has many
-warnings, use **Save page diagnostics** (below) and the adapter can be adjusted from that file.
+| Confirmed | Still wrong or unknown |
+|---|---|
+| The order data is page JSON fetched after load, so pages are read through the hidden frame (`method: rendered_page+page_json`); every order came from JSON. | **Paging.** `?page=2` returned page 1 again, so only the newest page of purchases was read. Older orders are missing; the file says so in `warnings`. |
+| Order date, subtotal, tax, total, card brand, last four and charge amount were read on every order. | **Some club receipts list every item twice** (once by product name, once by receipt code), which doubles the item sum. |
+| A Scan & Go receipt has type `IN_STORE` and its item group is labelled "Scan & Go". Fixed after the run. | **Savings.** Item prices are after savings, but on some orders the savings amount is in a field the adapter does not read, so the totals check fails. |
+| `grandTotal` leaves out the driver tip while the card is charged for it. Fixed after the run: `total` now includes the tip. | Item numbers are missing on club receipts. Category and taxable were not found on any item. |
+| The store credit card comes through as `SAMS_CONSUMER_CREDIT`. Fixed after the run: written as "Sam's Club Credit". | Charge date and descriptor (the "Charge history" view is not read yet). |
+
+The public order-page scripts (checked 2026-12-11) confirmed the field names `groups_2101`,
+`priceDetails.subTotal` / `taxTotal` / `grandTotal`, `productInfo`, `priceInfo.linePrice`,
+`paymentMethods`, `storeId` and type `IN_STORE`.
+
+Amazon: nothing is confirmed against the live site. The markup of the order list, order
+details, Your Transactions and invoice pages, including for a Business account, is unverified.
+
+The three open Sam's Club problems need the page structure to fix. Use **Save page
+diagnostics** (below) on the Purchase history page and on one order of each failing kind.
 
 ## Install (load unpacked)
 

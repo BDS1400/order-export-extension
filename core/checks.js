@@ -16,8 +16,13 @@
     if (!o.items.length) w.push(`${id}: no items were found.`);
     else if (o.items.some((i) => i.line_total === null)) w.push(`${id}: at least one item has no price, so the items cannot be added up.`);
     else if (o.subtotal !== null) {
+      // Item prices are shown either before discounts (then they equal the subtotal) or after
+      // them (then they equal subtotal - discounts). Both are right; anything else is not.
       const sum = round2(o.items.reduce((s, i) => s + i.line_total, 0));
-      if (Math.abs(sum - o.subtotal) > TOL) w.push(`${id}: items add up to ${usd(sum)} but the subtotal is ${usd(o.subtotal)}.`);
+      const net = round2(o.subtotal - n0(o.discounts));
+      if (Math.abs(sum - o.subtotal) > TOL && Math.abs(sum - net) > TOL) {
+        w.push(`${id}: items add up to ${usd(sum)} but the subtotal is ${usd(o.subtotal)}${n0(o.discounts) ? ` (${usd(net)} after discounts)` : ''}.`);
+      }
     }
 
     // 1b. subtotal + tax + fees - discounts = total

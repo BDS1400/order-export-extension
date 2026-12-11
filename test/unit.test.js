@@ -151,3 +151,20 @@ test('count check compares the list with what was exported', () => {
     'Count check: 2026: the site says 40 orders, but 38 were found while paging.']);
   assert.deepEqual(OE.checks.checkCounts({ listed_in_range: null, site_reported: [] }, 2), []);
 });
+
+test("Sam's Club page JSON: tip, Scan & Go, store card, item prices after a discount", () => {
+  const S = OE.adapters.sams_club._test;
+  const j = S.orderFromJson([{ order: {
+    id: '900000000000000000001', type: 'IN_STORE', orderDate: '2026-03-03T10:00:00.000-0500',
+    priceDetails: { subTotal: { value: 50 }, taxTotal: { value: 2 }, grandTotal: { value: 42 }, driverTip: { value: 3 }, fees: [], discounts: [{ label: 'Promo', value: 10 }] },
+    paymentMethods: [{ paymentType: 'CREDITCARD', cardType: 'SAMS_CONSUMER_CREDIT', description: 'Ending in 0007' }],
+    groups_2101: [{ status: { statusType: 'Scan & Go' }, items: [{ quantity: 1, productInfo: { name: 'Invented Item' }, priceInfo: { linePrice: { value: 40 } } }] }],
+  } }], '900000000000000000001');
+  assert.equal(j.total, 45); // grandTotal 42 + tip 3
+  assert.equal(j.shipping_and_fees, 3);
+  assert.equal(S.channelFrom(j.types, '', j.groupLabels), 'scan_and_go');
+  const o = OE.output.normalizeOrder({ order_id: '1', order_date: j.order_date, subtotal: j.subtotal, tax: j.tax, shipping_and_fees: j.shipping_and_fees, discounts: j.discounts, total: j.total, items: j.items,
+    charges: j.payments.map((p) => ({ ...p, amount: 45 })), refunds: [] });
+  assert.equal(o.charges[0].card_type, "Sam's Club Credit");
+  assert.deepEqual(OE.checks.checkOrder(o), []); // items 40 = subtotal 50 - discounts 10; 50 + 2 + 3 - 10 = 45
+});
