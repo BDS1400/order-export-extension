@@ -10,6 +10,14 @@
   let cancelled = false;
   const send = (msg) => { try { chrome.runtime.sendMessage(msg).catch(() => {}); } catch (_) { /* extension reloaded */ } };
 
+  // Waits are timed by the service worker: Chrome slows a page's own timers to about one a
+  // minute once its tab has been in the background for a while, which would stall the export.
+  const pageSleep = U.sleep;
+  U.sleep = (ms) => {
+    if (ms < 50) return pageSleep(ms);
+    try { return chrome.runtime.sendMessage({ type: 'oe:sleep', ms }).then(() => {}, () => pageSleep(ms)); } catch (_) { return pageSleep(ms); }
+  };
+
   function saveLocally(fileName, text) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -94,6 +102,7 @@
     else if (msg.type === 'oe:run') { if (!running) run(msg); sendResponse({ ok: true }); }
     else if (msg.type === 'oe:cancel') { cancelled = true; sendResponse({ ok: true }); }
     else if (msg.type === 'oe:diagnose') {
+      if (running) { sendResponse({ ok: false }); return; }
       try { sessionStorage.setItem('__oe_diag', '1'); } catch (_) { /* ignore */ }
       sendResponse({ ok: true });
       location.reload();

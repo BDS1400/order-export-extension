@@ -146,9 +146,10 @@
       club_number: null,
       subtotal: sm.subtotal,
       tax: sm.tax,
-      shipping_and_fees: sm.found ? sm.fees || 0 : null,
-      discounts: sm.found ? sm.discounts || 0 : null,
-      gift_card_or_points_applied: sm.found ? gift || 0 : null,
+      // null when the order summary has no such row (the checks count a missing row as zero)
+      shipping_and_fees: sm.fees,
+      discounts: sm.discounts,
+      gift_card_or_points_applied: gift,
       // "Grand Total" is what is left after gift cards and points; "total" here is before them.
       total: sm.grand === null ? null : U.round2(sm.grand + (gift || 0)),
       card_total: sm.grand,
@@ -243,11 +244,14 @@
         for (const e of fresh) entries.set(e.order_id, e);
         listed += fresh.length;
         if (count !== null && listed >= count) break;
+        if (page === 300) s.warn(`Stopped after 300 pages of the ${year} order list; orders may be missing.`);
       }
       site.push({ scope: `Amazon orders placed in ${year}`, site: count, listed });
     }
 
     const candidates = [...entries.values()].filter((e) => !e.date || U.inRange(e.date, start, end));
+    const listedInRange = [...entries.values()].filter((e) => U.inRange(e.date, start, end)).length;
+    const undated = candidates.length - listedInRange;
     const orders = [];
     let i = 0;
     for (const e of candidates) {
@@ -272,7 +276,13 @@
         const t = parseTransactions(r.doc, r.url);
         parsed += t.txns.length;
         for (const x of t.txns) {
-          for (const id of new Set(x.order_ids)) {
+          const ids = [...new Set(x.order_ids)];
+          if (ids.length > 1) {
+            // one card line covering several orders cannot be split between them without guessing
+            if (ids.some((id) => byId.has(id))) s.warn(`A ${x.refund ? 'refund' : 'charge'} of $${x.amount.toFixed(2)}${x.date ? ` on ${x.date}` : ''} covers orders ${ids.join(', ')} together and was not attached to any of them.`);
+            continue;
+          }
+          for (const id of ids) {
             const o = byId.get(id);
             if (!o) continue;
             if (x.refund) o.refunds.push({ date: x.date, amount: x.amount, items: [] });
@@ -281,6 +291,7 @@
         }
         const dated = t.txns.map((x) => x.date).filter(Boolean).sort();
         if (!t.txns.length || (dated.length && dated[0] < start)) break;
+        if (page === 250 && t.next) s.warn('Stopped after 250 pages of Your Transactions; older charges may be missing.');
         req = t.next;
       }
       if (!parsed) s.warn('Your Transactions could not be read (no transactions recognised); charges were taken from each order\'s invoice page instead.');
@@ -298,7 +309,8 @@
       orders,
       method: 'html (order list, order details, Your Transactions, invoice)',
       counts: {
-        listed_in_range: orders.length,
+        // counted from the order list before any order page is read; rows with no date on the list cannot be counted
+        listed_in_range: undated ? null : listedInRange,
         site_reported: site,
         basis: 'Amazon prints an order count per year, not per date range. Each year in the range is paged in full and compared with that figure; the range count is the listed orders whose date falls in the range.',
       },

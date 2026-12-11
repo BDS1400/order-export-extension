@@ -25,12 +25,17 @@
     try { return JSON.parse(el.textContent); } catch (_) { return null; }
   }
 
-  function channelFrom(hint) {
-    const h = String(hint || '');
-    if (/scan\s*(&|and|n)?\s*go/i.test(h) || /SCAN_?AND_?GO|\bSNG\b/.test(h)) return 'scan_and_go';
-    if (/in[\s-]?club|in[\s-]?store|club purchase|fuel|IN_?STORE|IN_?CLUB/i.test(h)) return 'club';
-    if (/shipping|shipped|deliver|pickup|pick up|curbside|online|GLASS|SHIP|DFC|D2H/i.test(h)) return 'online';
-    return null;
+  // Channel comes from the order's type code in the page JSON, or from the fulfilment label
+  // that opens the order card ("Shipping", "In club purchase"). Item names are never consulted.
+  function channelFrom(types, label) {
+    const t = (types || []).filter((x) => typeof x === 'string');
+    if (t.some((x) => /SCAN_?(AND|N)_?GO|^SNG$/.test(x))) return 'scan_and_go';
+    if (t.some((x) => /^IN_?(STORE|CLUB)$/.test(x))) return 'club';
+    const l = String(label || '').trim();
+    if (/^scan\s*(&|and|n)\s*go/i.test(l)) return 'scan_and_go';
+    if (/^(in[\s-]?club|in[\s-]?store|club purchase|fuel)/i.test(l)) return 'club';
+    if (/^(shipping|shipped|delivery|delivered|pickup|pick up|curbside)/i.test(l)) return 'online';
+    return t.length ? 'online' : null; // the site marks club purchases with a type; any other typed order is an online one
   }
 
   // ---------- purchase history list ----------
@@ -39,9 +44,10 @@
     const byId = new Map();
     const add = (id, patch) => {
       if (!id || id.length < 6) return;
-      const e = byId.get(id) || { order_id: id, date: null, hint: '', urls: [] };
+      const e = byId.get(id) || { order_id: id, date: null, types: [], label: '', urls: [] };
       if (patch.date && !e.date) e.date = patch.date;
-      if (patch.hint) e.hint = `${e.hint} ${patch.hint}`.trim();
+      if (patch.types) e.types.push(...patch.types);
+      if (patch.label && !e.label) e.label = patch.label;
       if (patch.url && !e.urls.includes(patch.url)) e.urls.push(patch.url);
       byId.set(id, e);
     };
@@ -53,7 +59,7 @@
         const group = str(o.groupId);
         add(id, {
           date: U.parseDate(U.first(o.orderDate, o.purchaseDate, o.orderPlacedDate, o.submittedDate)),
-          hint: [o.type, o.fulfillmentType, o.orderType, o.channel].filter((x) => typeof x === 'string').join(' '),
+          types: [o.type, o.orderType, o.channel].filter((x) => typeof x === 'string'),
           // the site's own scripts build in-club links with ?storePurchase=true
           url: group ? `${ORIGIN}/en/orders/${id}?groupId=${encodeURIComponent(group)}` : o.type === 'IN_STORE' ? `${ORIGIN}/en/orders/${id}?storePurchase=true` : null,
         });
@@ -67,7 +73,7 @@
       if (!m || u.hostname !== 'www.samsclub.com') continue;
       let card = a.parentElement;
       for (let i = 0; i < 8 && card && card.parentElement && !/\bitems?\b/i.test(card.textContent); i++) card = card.parentElement;
-      add(m[1], { url: u.href, hint: card ? U.clean(card.textContent).slice(0, 300) : '' });
+      add(m[1], { url: u.href, label: card ? U.docLines(card)[0] || '' : '' });
       const e = byId.get(m[1]); // links the page itself shows come before links built from JSON
       e.pageUrls = (e.pageUrls || []).concat(e.pageUrls && e.pageUrls.includes(u.href) ? [] : [u.href]);
     }
@@ -84,7 +90,11 @@
   function sumMoneyList(list) {
     if (!Array.isArray(list)) return null;
     let sum = 0;
-    for (const x of list) sum += Math.abs(U.parseMoney(x) || 0);
+    for (const x of list) {
+      const m = U.parseMoney(x);
+      if (m === null) return null; // a row that cannot be read makes the sum unknown, not zero
+      sum += Math.abs(m);
+    }
     return U.round2(sum);
   }
 
@@ -174,7 +184,7 @@
     const club = o.club || o.store || {};
     return {
       order_date: U.parseDate(U.first(o.orderDate, o.purchaseDate, o.orderPlacedDate, o.submittedDate)),
-      hint: [o.type, o.fulfillmentType, o.orderType, o.channel].filter((x) => typeof x === 'string').join(' '),
+      types: [o.type, o.orderType, o.channel].filter((x) => typeof x === 'string'),
       placed_by: str([cust.firstName, cust.lastName].filter(Boolean).join(' ')) || str(o.placedBy) || str(o.memberName),
       club_number: str(U.first(o.clubNumber, o.clubId, o.storeId, club.clubNumber, club.id, club.number)),
       subtotal: U.firstMoney(pd.subTotal, pd.subtotal, pd.itemSubTotal, pd.itemsSubtotal),
@@ -214,10 +224,10 @@
       let unit = null;
       let line = null;
       for (const a of prices) for (const b of prices) if (unit === null && Math.abs(a * qty - b) < 0.011) { unit = a; line = b; }
-      if (unit === null && prices.length) {
+      if (unit === null && prices.length === 1) {
         unit = prices[0];
         line = qty === 1 ? prices[0] : null; // one price and several units: cannot tell unit from line
-      }
+      } // several prices that do not relate as unit x quantity (a struck-through price, say): leave both null
       const link = [...box.querySelectorAll('a[href]')].map((a) => U.absUrl(a.getAttribute('href'), baseUrl)).find((h) => h && /\/(ip|p)\//.test(h)) || null;
       const idm = link && (link.match(/\/ip\/(?:[^/?#]+\/)?(\d{5,})/) || link.match(/\/(prod\d+)/) || link.match(/\/p\/[^/?#]+\/([A-Za-z0-9]+)/));
       const img = [...box.querySelectorAll('img[src]')].map((i) => i.getAttribute('src')).find((s) => /^https?:/.test(s)) || null;
@@ -236,7 +246,7 @@
     out.order_date = U.parseDate(dateLine || (idLine && /\d{4}/.test(idLine) ? idLine : null));
     out.status = lines.find((l) => /^(Delivered|Arrives|Arriving|Shipped|Picked up|Cancell?ed|Returned|Refunded|On its way|Preparing|Ready for)/i.test(l)) || null;
     const si = out.status ? lines.indexOf(out.status) : -1;
-    out.hint = si > 0 ? lines[si - 1] : '';
+    out.label = si > 0 ? lines[si - 1] : '';
     const club = text.match(/\bClub\s*(?:#|No\.?|number)?\s*:?\s*(\d{4})\b/i);
     out.club_number = club ? club[1] : null;
 
@@ -304,8 +314,7 @@
     const o = {
       order_id: orderId,
       order_date: pick('order_date'),
-      channel: channelFrom(`${j ? j.hint : ''} ${d.hint}`),
-      hint: `${j ? j.hint : ''} ${d.hint}`,
+      channel: channelFrom(j ? j.types : [], d.label),
       placed_by: j ? j.placed_by : null,
       club_number: pick('club_number'),
       subtotal: pick('subtotal'),
@@ -377,9 +386,13 @@
       const more = await getOrderData(s, st, entry.order_id, url);
       const key = (i) => `${i.item_number}|${i.name}|${i.line_total}`;
       const have = new Set(o.items.map(key));
-      for (const it of more.items) if (!have.has(key(it))) { o.items.push(it); have.add(key(it)); }
+      // Add the other group's items as they are (the same product can ship in two groups).
+      // Only if that overshoots the subtotal was the page repeating items already counted.
+      const all = o.items.concat(more.items);
+      const sumAll = U.round2(all.reduce((t, i) => t + (i.line_total || 0), 0));
+      o.items = sumAll <= o.subtotal + 0.011 ? all : o.items.concat(more.items.filter((it) => !have.has(key(it))));
     }
-    o.channel = o.channel || channelFrom(entry.hint);
+    o.channel = o.channel || channelFrom(entry.types, entry.label);
     // Charges: one per card payment shown on the order. Sam's Club does not show a charge date
     // or a statement descriptor, so those stay null.
     const single = o.payments.length === 1;
@@ -408,7 +421,11 @@
       s.progress(`Reading purchase history, page ${page}…`);
       const entries = await getList(s, st, page);
       const sig = entries.map((e) => e.order_id).join(',');
-      if (!entries.length || sig === prevSig) break;
+      if (!entries.length) break;
+      if (sig === prevSig) {
+        s.warn(`Purchase history page ${page} repeated page ${page - 1}, so paging stopped there. Orders older than those pages may be missing.`);
+        break;
+      }
       prevSig = sig;
       for (const e of entries) {
         const have = found.get(e.order_id);
@@ -440,9 +457,11 @@
       orders,
       method: [...st.methods].join(', ') || null,
       counts: {
-        listed_in_range: orders.length,
+        listed_in_range: null,
         site_reported: [],
-        basis: 'Sam\'s Club shows no order count for a date range; the count is the purchase history rows whose order date falls in the range.',
+        pages_read: Math.min(page, MAX_PAGES),
+        orders_listed: found.size,
+        basis: 'Sam\'s Club prints no order count, so there is no site figure to compare with. Paging ran until a page was empty or clearly older than the range; a warning says so if it stopped for any other reason.',
       },
     };
   }
@@ -465,6 +484,6 @@
     approach: 'page JSON (embedded in the HTML or fetched by the page itself), rendered text as a fill-in',
     detectBlock,
     run,
-    _test: { extractListEntries, extractOrder, orderFromDom, orderFromJson, channelFrom },
+    _test: { extractListEntries, extractOrder, orderFromDom, orderFromJson, channelFrom, sumMoneyList },
   });
 })((globalThis.OrderExport = globalThis.OrderExport || {}));

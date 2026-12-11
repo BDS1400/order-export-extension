@@ -128,3 +128,26 @@ test('cancel stops before the next request', async () => {
   const p = OE.runExport({ merchant: 'amazon', start: '2026-11-01', end: '2026-11-30', pauseMs: 0, parseHtml, fetchImpl: fakeFetch(amazonRoutes(), []), isCancelled: () => ++n > 4 });
   await assert.rejects(p, (e) => e.code === 'cancelled');
 });
+
+test('review fixes: signs, dates, card digits, channel, unknown sums', () => {
+  assert.equal(U.parseMoney('Widget - $5.99'), 5.99); // a dash in a label is not a minus sign
+  assert.equal(U.parseMoney('- $5.99'), -5.99);
+  assert.equal(U.parseDate('13/45/2026'), null);
+  assert.equal(U.last4('Visa ending in 1234 exp 12/2027'), '1234');
+  const c = OE.output.normalizeOrder({ charges: [{ card_type: 'STORECARD 4111111111111111', card_last4: '4111111111111111', descriptor: 'PAYMENT 4111 1111 1111 1111 REF', amount: 1 }] }).charges[0];
+  assert.deepEqual([c.card_type, c.card_last4, c.descriptor], ['STORECARD', '1111', 'PAYMENT ****1111 REF']);
+  const S = OE.adapters.sams_club._test;
+  assert.equal(S.channelFrom([], 'Membership renewal'), null);
+  assert.equal(S.channelFrom([], 'Scan & Go'), 'scan_and_go');
+  assert.equal(S.channelFrom(['IN_STORE'], 'Shipping'), 'club');
+  assert.equal(S.channelFrom(['GLASS'], ''), 'online');
+  assert.equal(S.sumMoneyList([{ value: 1 }, { label: 'no amount' }]), null);
+  assert.equal(S.sumMoneyList([]), 0);
+});
+
+test('count check compares the list with what was exported', () => {
+  assert.deepEqual(OE.checks.checkCounts({ listed_in_range: 3, site_reported: [{ scope: '2026', site: 40, listed: 38 }] }, 2), [
+    'Count check: the site lists 3 orders in the range, but 2 were exported.',
+    'Count check: 2026: the site says 40 orders, but 38 were found while paging.']);
+  assert.deepEqual(OE.checks.checkCounts({ listed_in_range: null, site_reported: [] }, 2), []);
+});

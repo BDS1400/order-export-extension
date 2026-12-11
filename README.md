@@ -49,7 +49,8 @@ Amazon:
    The file is `amazon-orders_<start>_<end>.json`.
 
 You can close the popup while it runs and reopen it to see progress. Keep the merchant tab
-open. **Cancel** stops before the next request and writes no file. If no merchant tab is
+open and on the same page: closing, reloading or navigating it stops the export with a message
+and no file. It can sit in the background. **Cancel** stops before the next request and writes no file. If no merchant tab is
 open, the extension opens one in the background.
 
 Then open the file and read `warnings` first. An empty list means every check passed.
@@ -107,8 +108,8 @@ Rules the writer follows:
 
 - Money is a number written with two decimals (`18.50`). Discounts, gift cards and refunds are
   positive amounts.
-- Card numbers are cut to the last four digits before anything is stored.
-- A value the site does not show is `null`. Nothing is estimated. Examples: Sam's Club shows no
+- Card numbers are cut to the last four digits before anything is stored. `card_type` is a known brand name or the site's wording with all digits removed, and any card-length run of digits in a `descriptor` is masked.
+- A value the site does not show is `null`. Nothing is estimated. An order summary with no shipping, discount or gift-card row gives `null` for that field, and the checks count it as zero. More examples: Sam's Club shows no
   charge date or statement descriptor, so `charges[].date` and `descriptor` are `null` there;
   Amazon does not say which items are taxable or what category they are in.
 - Amazon prints a quantity only when it is more than 1, so a missing quantity is read as 1.
@@ -126,9 +127,13 @@ Rules the writer follows:
 
 1. Items add up to the subtotal, and subtotal + tax + shipping and fees − discounts = total.
 2. Charges less refunds = what the order says hit the card.
-3. Orders exported = orders the site lists for the range. Amazon prints a count per year, so
-   each year in the range is paged in full and compared with that figure. Sam's Club prints no
-   count, so the comparison is against the purchase history rows; `counts.basis` says so.
+3. Orders exported = orders the site lists for the range.
+   - Amazon prints a count per year, not per range. Each year in the range is paged in full
+     and compared with that figure, and the rows dated inside the range are counted from the
+     list before any order page is read, then compared with what was exported.
+   - Sam's Club prints no count at all, so there is no site figure to compare with.
+     `counts.basis` says so. What is checked instead is that paging ended for a sound reason
+     (an empty page, or a page clearly older than the range); any other stop is a warning.
 
 Warnings also say when a value was not on the site, when no card charge was found for an order
 (usually not shipped yet), and when Your Transactions could not be read.

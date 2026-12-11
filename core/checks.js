@@ -58,7 +58,6 @@
     for (const c of counts.site_reported || []) {
       if (c.site !== null && c.site !== c.listed) w.push(`Count check: ${c.scope}: the site says ${c.site} orders, but ${c.listed} were found while paging.`);
     }
-    if (counts.note) w.push(`Count check: ${counts.note}`);
     return w;
   }
 

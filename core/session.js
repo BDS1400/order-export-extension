@@ -2,7 +2,9 @@
 // Every request goes to the merchant's own host, one at a time, with a pause in between.
 (function (OE) {
   'use strict';
-  const { sleep } = OE.util;
+  // Looked up at call time: content/content.js swaps in a timer kept by the service worker,
+  // because Chrome slows page timers to one a minute once a tab has been in the background a while.
+  const sleep = (ms) => OE.util.sleep(ms);
 
   class ExportError extends Error {
     constructor(code, message) {
@@ -80,18 +82,18 @@
     async function renderPage(url, probe, { timeoutMs = 25000 } = {}) {
       assertAllowed(url);
       await pace();
-      const captured = [];
-      const onMsg = (e) => {
-        if (e.origin !== location.origin || !e.data || e.data.__oe !== 'capture') return;
-        try { captured.push({ url: e.data.url, json: JSON.parse(e.data.body) }); } catch (_) { /* not JSON */ }
-      };
-      window.addEventListener('message', onMsg);
       const f = document.createElement('iframe');
       f.name = '__oe_frame';
       f.setAttribute('aria-hidden', 'true');
       f.setAttribute('tabindex', '-1');
       f.style.cssText = 'position:fixed;left:0;top:0;width:1280px;height:2000px;border:0;opacity:0;pointer-events:none;z-index:-1';
       f.src = url;
+      const captured = [];
+      const onMsg = (e) => {
+        if (e.source !== f.contentWindow || e.origin !== location.origin || !e.data || e.data.__oe !== 'capture') return;
+        try { captured.push({ url: e.data.url, json: JSON.parse(e.data.body) }); } catch (_) { /* not JSON */ }
+      };
+      window.addEventListener('message', onMsg);
       document.documentElement.appendChild(f);
       const t0 = Date.now();
       let result = null;

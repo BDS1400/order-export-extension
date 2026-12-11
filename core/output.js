@@ -1,7 +1,7 @@
 // Normalises orders to the output schema and writes the JSON file text.
 (function (OE) {
   'use strict';
-  const { round2, parseDate, last4 } = OE.util;
+  const { round2, parseDate, last4, cardType, scrubCard } = OE.util;
 
   const MONEY_KEYS = new Set(['subtotal', 'tax', 'shipping_and_fees', 'discounts', 'gift_card_or_points_applied', 'total', 'unit_price', 'line_total', 'amount', 'card_total', 'refund_total']);
   const CHANNELS = new Set(['online', 'club', 'scan_and_go', 'digital', 'subscribe_and_save']);
@@ -43,9 +43,10 @@
       charges: (o.charges || []).map((c) => ({
         date: parseDate(c.date),
         amount: money(c.amount),
-        card_type: str(c.card_type),
+        // a known brand name, else the site's wording with every digit removed
+        card_type: cardType(c.card_type) || str(String(c.card_type || '').replace(/[\d*•]+/g, ' ').replace(/\s+/g, ' ')),
         card_last4: last4(c.card_last4),
-        descriptor: str(c.descriptor),
+        descriptor: str(scrubCard(c.descriptor)),
         items: c.items || [],
       })),
       refunds: (o.refunds || []).map((r) => ({ date: parseDate(r.date), amount: money(r.amount), items: r.items || [] })),

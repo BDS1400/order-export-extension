@@ -3,7 +3,8 @@
   'use strict';
 
   const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-  const MONEY_RE = /(-|−|\+|\()?\s*\$\s*(-)?\s*(\d[\d,]*(?:\.\d{1,2})?)/;
+  // A sign counts only when it touches the "$" or opens the text ("Widget - $5.99" is not negative).
+  const MONEY_RE = /(?:^\s*([-−+(])\s*|([-−+(]))?\$\s*(-)?\s*(\d[\d,]*(?:\.\d{1,2})?)/;
   const pad = (n) => String(n).padStart(2, '0');
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -26,8 +27,9 @@
     if (/^free$/i.test(s)) return 0;
     const m = s.match(MONEY_RE);
     if (m) {
-      const n = Number(m[3].replace(/,/g, ''));
-      const neg = m[1] === '-' || m[1] === '−' || m[1] === '(' || m[2] === '-';
+      const n = Number(m[4].replace(/,/g, ''));
+      const sign = m[1] || m[2];
+      const neg = sign === '-' || sign === '−' || sign === '(' || m[3] === '-';
       return round2(neg ? -n : n);
     }
     if (/^-?\d[\d,]*(\.\d+)?$/.test(s)) return round2(Number(s.replace(/,/g, '')));
@@ -52,14 +54,17 @@
     if (v instanceof Date) return isNaN(v) ? null : `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
     if (typeof v === 'number') return parseDate(new Date(v < 1e11 ? v * 1000 : v));
     const s = String(v).trim();
+    const ok = (y, mo, d) => (Number(mo) >= 1 && Number(mo) <= 12 && Number(d) >= 1 && Number(d) <= 31 ? `${y}-${pad(Number(mo))}-${pad(Number(d))}` : null);
+    // A UTC timestamp is turned into the local calendar day; any other ISO date is kept as written.
+    if (/^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]00:?00)$/.test(s)) return parseDate(new Date(s));
     let m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
-    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    if (m) return ok(m[1], m[2], m[3]);
     m = s.match(/([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/);
-    if (m && MONTHS[m[1].toLowerCase()]) return `${m[3]}-${pad(MONTHS[m[1].toLowerCase()])}-${pad(m[2])}`;
+    if (m && MONTHS[m[1].toLowerCase()]) return ok(m[3], MONTHS[m[1].toLowerCase()], m[2]);
     m = s.match(/(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})/);
-    if (m && MONTHS[m[2].toLowerCase()]) return `${m[3]}-${pad(MONTHS[m[2].toLowerCase()])}-${pad(m[1])}`;
+    if (m && MONTHS[m[2].toLowerCase()]) return ok(m[3], MONTHS[m[2].toLowerCase()], m[1]);
     m = s.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
-    if (m) return `${m[3]}-${pad(m[1])}-${pad(m[2])}`;
+    if (m) return ok(m[3], m[1], m[2]);
     return null;
   }
 
@@ -74,7 +79,9 @@
   // Card numbers: last four digits only, ever.
   function last4(s) {
     if (s === null || s === undefined) return null;
-    const m = String(s).match(/(\d{4})(?!.*\d)/);
+    const t = String(s);
+    // the digits right after "ending in" or a run of * or bullets win over any later number (an expiry year, say)
+    const m = t.match(/(?:ending in|[*•]+)\s*(\d{4})\b/i) || t.match(/(\d{4})(?!.*\d)/);
     return m ? m[1] : null;
   }
 
@@ -97,6 +104,8 @@
   const clean = (s) => (s === null || s === undefined ? '' : String(s).replace(/\s+/g, ' ').trim());
   const digits = (s) => (s === null || s === undefined ? '' : String(s).replace(/\D/g, ''));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Card-like digit runs never leave the extension, whatever field they turn up in.
+  const scrubCard = (s) => (s === null || s === undefined ? s : String(s).replace(/\d(?:[ -]?\d){11,18}/g, (run) => `****${run.replace(/\D/g, '').slice(-4)}`));
 
   // Depth-first search through parsed JSON. Returns every object for which pred is true.
   function deepFind(root, pred, maxNodes = 300000) {
@@ -192,5 +201,5 @@
     return typeof v;
   }
 
-  OE.util = { round2, parseMoney, first, firstMoney, parseDate, inRange, addDays, last4, cardType, clean, digits, sleep, deepFind, docLines, labelAmount, absUrl, sketch, isObj, MONEY_RE };
+  OE.util = { round2, parseMoney, first, firstMoney, parseDate, inRange, addDays, last4, cardType, scrubCard, clean, digits, sleep, deepFind, docLines, labelAmount, absUrl, sketch, isObj, MONEY_RE };
 })((globalThis.OrderExport = globalThis.OrderExport || {}));
